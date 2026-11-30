@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<base target="_top">
+<style>
+:root{font:15px/1.55 "Noto Sans Thai",Arial,sans-serif;color:#193550;background:#f3f7fb;--ink:#173450;--accent:#14648b;--line:#d6e2ec;--gold:#f1cb78}
+*{box-sizing:border-box}body{margin:0}header{color:white;background:#153552;padding:26px max(16px,calc((100vw - 1150px)/2)) 18px}header h1{font-size:28px;margin:0}header p{margin:2px 0 0;color:#cce2f3}
+.brand{display:flex;align-items:center;justify-content:space-between;gap:16px}.brand img{width:90px;max-height:68px;object-fit:contain;background:white;border-radius:8px;padding:4px}nav button.featured{border:2px solid var(--gold);font-weight:750}.memo-help{margin:0;color:#465c72;font-size:.89rem}nav{display:flex;gap:8px;overflow:auto;padding:13px 0 0}button,input,select,textarea{font:inherit}button{cursor:pointer;border:1px solid var(--line);border-radius:9px;background:white;color:var(--ink);padding:8px 13px;white-space:nowrap}button.primary,button.active{background:var(--accent);color:white;border-color:var(--accent)}nav button{border-color:#3d617d;background:#224660;color:white}nav button.active{background:var(--gold);color:#173450;border-color:var(--gold)}button:disabled{cursor:wait;opacity:.6}
+main{max-width:1190px;margin:0 auto;padding:22px 16px 45px}h2,h3{margin:0 0 12px}h2{font-size:24px}h3{font-size:18px}section,.card{background:white;border:1px solid var(--line);border-radius:13px;padding:16px;margin-bottom:14px}section section{margin:0}
+form,.controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}label{display:flex;flex-direction:column;gap:4px;min-width:0;font-weight:600}label.full{grid-column:1/-1}input,select,textarea{width:100%;border:1px solid var(--line);border-radius:8px;background:white;color:#153552;padding:8px;min-height:40px}textarea{min-height:86px}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #7cc4ea;outline-offset:2px}
+.bar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:12px}.bar .push{margin-left:auto}.small{font-size:.88rem;color:#465c72}.status{min-height:25px;margin:8px 0}.bad{color:#942323}.good{color:#165f47}
+.scroll{overflow:auto;border-radius:7px}table{border-collapse:collapse;width:100%;font-size:.94rem}th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:9px 10px}th{background:#eaf2f9;white-space:nowrap}td{min-width:105px}td a{color:#155c87}.metric{display:inline-block;background:#ecf4fa;border-radius:7px;padding:5px 10px;margin:3px 5px 3px 0}details{margin-top:10px}summary{cursor:pointer;font-weight:600}.split{display:grid;grid-template-columns:1fr 1fr;gap:12px}.stack{grid-template-columns:1fr}[hidden]{display:none!important}
+@media(max-width:800px){form,.controls{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}main{padding-top:13px}}@media(max-width:390px){form,.controls{grid-template-columns:1fr}}
+</style>
+<title>AE Visit</title>
+</head>
+<body>
+<header><div class="brand"><div><h1>AE Visit</h1><p>TIP MEA</p></div><img src="https://ft.tipinsure.com/files/coverage/amazon_pa/logo_dhipaya.png" alt="ทิพยประกันภัย"></div><nav id="tabs" aria-label="เมนูหลัก"></nav></header>
+<main>
+<div id="notice" class="status" role="status" aria-live="polite"></div>
+<div id="screen"></div>
+</main>
+<script>
+(() => {
+'use strict';
+const tabs = [['check','Check-in / Check-out'],['guide','คู่มือการใช้เว็บ'],['search','ค้นหาและแผนที่'],['summary','สรุปรายเดือน'],['failed','รายการไม่ผ่าน'],['requests','ขอแก้ไขหรืออัปเดตข้อมูล'],['review','รอตรวจ']];
+const models = {
+  ae:[['ฝ่าย','bod'],['ภาค','region'],['สาขา','branch'],['ชื่อ AE','ae'],['จำนวนรายการตัวแทนตามทะเบียน AE','agentCount']],
+  agents:[['ฝ่าย','bod'],['ภาค','region'],['สาขา','branch'],['ตัวแทน','agent'],['AE ผู้ดูแล','ae'],['รหัส AE','aeCode'],['ที่อยู่','address'],['แผนที่','map']],
+  visits:[['ฝ่าย','bod'],['ภาค','region'],['สาขา','branch'],['ตัวแทน','agent'],['ผู้เช็กอิน','ae'],['AE ผู้ดูแล ต.ค.','currentAE'],['Check-in','ci'],['Check-out','co'],['Channel','channel'],['นาที','minutes'],['กม.','km'],['ผลตรวจ','status'],['เหตุผล','issues']],
+  failed:[['ฝ่าย','bod'],['ภาค','region'],['สาขา','branch'],['ตัวแทน','agent'],['ผู้เช็กอิน','ae'],['AE ผู้ดูแล ต.ค.','currentAE'],['Check-in','ci'],['เหตุผลที่ไม่ผ่าน','issues']],
+  totals:[['เดือน','group'],['ทั้งหมด','total'],['ผ่าน','pass'],['ไม่ผ่าน','failed'],['กำลังเข้าพบ','open']],
+  review:[['วันเวลา','created'],['ประเภท','type'],['ขั้นตอน','stage'],['ตัวแทน','agent'],['AE','ae'],['รายละเอียด','detail'],['สถานะ','status']]
+};
+const screen=document.getElementById('screen');
+const notice=document.getElementById('notice');
+let meta=null, active='check', lastFilters={}, page=0, serial=0, session='';
+try {session=sessionStorage.getItem('aeVisitSession')||'';} catch (_) {}
+const state={search:{mode:'agents'},summary:{},failed:{}};
+let guestOpen=[];
+try {const saved=JSON.parse(localStorage.getItem('aeVisitGuestOpen')||'[]');if(Array.isArray(saved))guestOpen=saved;} catch (_) {}
+
+function saveGuestOpen(visits) {
+  guestOpen=visits;
+  try {localStorage.setItem('aeVisitGuestOpen',JSON.stringify(visits));} catch (_) {}
+}
+
+function node(tag,attrs={},...children) {
+  const el=document.createElement(tag);
+  Object.entries(attrs).forEach(([key,value])=>{
+    if (key==='text') el.textContent=value;
+    else if (key==='class') el.className=value;
+    else if (key.startsWith('on')) el.addEventListener(key.slice(2),value);
+    else if (value===true) el.setAttribute(key,'');
+    else if (value!==false && value!=null) el.setAttribute(key,value);
+  });
+  for (const child of children.flat()) if (child!=null) el.append(child);
+  return el;
+}
+const API_URL = 'https://script.google.com/macros/s/AKfycbzASeUefa3ITK3PNQgiW8ovquB2WreBXYlZ87odFIjftUEX5fAcnwyZ3GZwitea_9BTzA/exec';
+function call(method,...args) {
+  const params=['requestLogin','verifyLogin'].includes(method)?args:[session,...args];
+  return fetch(API_URL,{method:'POST',credentials:'omit',redirect:'follow',
+    headers:{'Content-Type':'text/plain;charset=utf-8'},
+    body:JSON.stringify({method,args:params})})
+    .then(r=>r.json())
+    .then(r=>{if(!r.ok)throw new Error(r.error);return r.data;});
+}
+function saveSession(value) {
+  session=value;
+  try {if(value) sessionStorage.setItem('aeVisitSession',value);else sessionStorage.removeItem('aeVisitSession');} catch (_) {}
+}
+function loginForm() {
+  document.getElementById('tabs').replaceChildren();screen.replaceChildren();meta=null;
+  const email=node('input',{name:'email',type:'email',required:true,autocomplete:'email'});
+  const code=node('input',{name:'code',type:'text',required:true,inputmode:'numeric',autocomplete:'one-time-code',pattern:'[0-9]{6}',maxlength:6});
+  const send=node('button',{type:'submit',class:'primary',text:'ส่งรหัสทางอีเมล'});
+  const verify=node('button',{type:'submit',class:'primary',text:'เข้าสู่ระบบ'});
+  const first=node('form',{class:'stack'},field('อีเมลที่ลงทะเบียน',email),send);
+  const second=node('form',{class:'stack',hidden:true},field('รหัส 6 หลัก',code),verify);
+  let nonce='';
+  first.addEventListener('submit',e=>{e.preventDefault();action(send,async()=>{
+    nonce=await call('requestLogin',email.value);second.hidden=false;code.focus();
+    status('หากอีเมลได้รับสิทธิ์ คุณจะได้รับรหัสเข้าใช้ทางอีเมล','good');
+  });});
+  second.addEventListener('submit',e=>{e.preventDefault();action(verify,async()=>{
+    saveSession(await call('verifyLogin',nonce,code.value));await start();
+  });});
+  screen.append(node('section',{},node('h2',{text:'เข้าสู่ระบบสำหรับเจ้าหน้าที่'}),first,second,button('กลับไปหน้า Check-in',start)));
+}
+async function start() {
+  try {
+    status('กำลังโหลด AE Visit…');
+    meta=await call('options');
+    if(meta.guest)meta.open=guestOpen;
+    open('check');
+  } catch(e) {
+    if(session){saveSession('');await start();return;}
+    fail(e);
+    screen.replaceChildren(button('ลองใหม่',start));
+  }
+}
+function status(text,tone='') {notice.className='status '+tone;notice.textContent=text;}
+function fail(error) {
+  const message=error && error.message ? error.message : String(error);
+  if(session && message.includes('เข้าสู่ระบบใหม่')) {saveSession('');start();return;}
+  status(message,'bad');
+}
+function field(title,input,full=false) {return node('label',{class:full?'full':''},title,input);}
+function select(name,items,placeholder='ทั้งหมด',selected='') {
+  const box=node('select',{name},node('option',{value:'',text:placeholder}));
+  for (const item of items) {
+    const [value,label]=Array.isArray(item)?item:[item,item];
+    box.append(node('option',{value,text:label}));
+  }
+  box.value=selected;
+  return box;
+}
+function values(form) {return Object.fromEntries(new FormData(form));}
+function button(title,fn,primary=false) {return node('button',{type:'button',class:primary?'primary':'',text:title,onclick:fn});}
+function requestId() {return crypto.randomUUID();}
+function format(value) {
+  if (typeof value==='number') return new Intl.NumberFormat('th-TH',{maximumFractionDigits:3}).format(value);
+  return value == null || value==='' ? '—' : String(value);
+}
+function displayDate(value) {
+  if (!value) return '—';
+  return new Intl.DateTimeFormat('th-TH',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Bangkok'}).format(new Date(value));
+}
+function map(a) {
+  const coords=a.lat!=='' && a.lng!=='' && (Number(a.lat)!==0 || Number(a.lng)!==0);
+  const target=coords?a.lat+','+a.lng:[a.address,a.branch].filter(Boolean).join(' ');
+  if (!a.address && !coords) return '—';
+  return node('a',{href:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(target),target:'_blank',rel:'noopener noreferrer',text:'เปิด Google Maps'});
+}
+function table(columns,rows) {
+  const head=node('tr',{},columns.map(([title])=>node('th',{scope:'col',text:title})));
+  const body=rows.map(row=>node('tr',{},columns.map(([,key])=>{
+    let value=row[key];
+    if (['ci','co','created'].includes(key)) value=displayDate(value);
+    else if (Array.isArray(value)) value=value.join(' · ');
+    return node('td',{},key==='map'?map(row):key==='publish'?publishButton(row):format(value));
+  })));
+  return node('div',{class:'scroll'},node('table',{},node('thead',{},head),node('tbody',{},body)));
+}
+function publishButton(row) {
+  if(!meta.admin || row.status==='กำลังเข้าพบ') return '—';
+  const control=button('ยืนยันและเผยแพร่',()=>action(control,async()=>{
+    if(!window.confirm('ยืนยันเผยแพร่ผลรายการนี้ให้ผู้ใช้งานเห็น?')) return;
+    await call('publishVisit',row.id);
+    control.textContent='เผยแพร่แล้ว';status('เผยแพร่ผลแล้ว','good');
+  }));
+  return control;
+}
+function drawNav() {
+  document.getElementById('tabs').replaceChildren(...tabs.filter(([id])=>(id!=='review'||meta.admin)&&(id!=='requests'||!meta.guest)).map(([id,title])=>{
+    const b=button(title,()=>open(id));if(id==='check') b.classList.add('featured');if(id===active){b.classList.add('active');b.setAttribute('aria-current','page');}return b;
+  }),meta.guest?button('สำหรับเจ้าหน้าที่',()=>{serial++;status('');loginForm();}):button('ออกจากระบบ',async()=>{try{await call('logout');}finally{saveSession('');await start();}}));
+}
+function open(id) {
+  active=id; serial++; status(''); drawNav(); screen.replaceChildren();
+  if (id==='check') {drawCheck();return;}
+  if (id==='guide') {drawGuide();return;}
+  if (id==='requests') {drawRequests();return;}
+  if (id==='review') {if(meta.admin) drawReview();return;}
+  drawQuery();
+}
+function drawQuery() {
+  const id=active, f=state[id];
+  const form=node('form');
+  let mode;
+  if(id==='search') {
+    mode=select('mode',[['agents','รายชื่อตัวแทน'],['ae','รายชื่อ AE'],['visits','ประวัติการเข้าพบ']],'เลือกชุดข้อมูล',f.mode);
+    mode.addEventListener('change',()=>syncMode());
+    form.append(field('ค้นหาจาก',mode));
+  }
+  form.append(field('คำค้น',node('input',{name:'q',type:'search',placeholder:'ชื่อ รหัส AE สาขา หรือที่อยู่',value:f.q||''})));
+  const filters=[['bod','ฝ่าย'],['region','ภาค'],['branch','สาขา'],['ae','AE'],['channel','Channel']];
+  filters.forEach(([key,title])=>form.append(field(title,select(key,meta.choices[key], 'ทั้งหมด',f[key]))));
+  for (const [key,title] of [['from','วันที่เริ่ม'],['to','วันที่สิ้นสุด']]) {
+    form.append(field(title,node('input',{name:key,type:'date',value:f[key]||''})));
+  }
+  if(id==='failed') form.append(field('เงื่อนไขที่ไม่ผ่าน',select('reason',meta.reasons,'ทุกเงื่อนไข',f.reason)));
+  function syncMode() {
+    for(const key of ['channel','from','to']) {
+      const el=form.elements.namedItem(key);
+      el.disabled=!!mode && mode.value!=='visits';
+      el.closest('label').hidden=el.disabled;
+    }
+  }
+  syncMode();
+  const result=node('div');
+  const download=button('Export Excel',async()=>{await action(download,async()=>{
+    const encoded=await call('exportExcel',id,lastFilters);
+    const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+    const link=node('a',{href:URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),download:'AE_Visit_'+id+'.xlsx'});
+    document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),2000);
+  });});
+  form.append(node('div',{class:'bar'},node('button',{type:'submit',class:'primary',text:'กรองข้อมูล'}),download));
+  if(id==='search') screen.append(node('p',{class:'small',text:'* ที่อยู่และหมุดบน Google Maps อาจคลาดเคลื่อน โปรดเช็กอินจากจุดที่เข้าพบจริง หากข้อมูลไม่ตรง ส่งคำขออัปเดตพิกัดได้ในหน้า Check-in / Check-out'}));
+  screen.prepend(node('h2',{text:tabs.find(t=>t[0]===id)[1]}));
+  screen.append(node('section',{},form),node('section',{},result));
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    const next=values(form);
+    if(next.from&&next.to&&next.from>next.to){status('ช่วงวันที่ไม่ถูกต้อง','bad');return;}
+    state[id]=next; load(next,0);
+  });
+  async function load(filters,p) {
+    const ticket=++serial; download.disabled=true; status('กำลังอ่านข้อมูล…');
+    try {
+      const data=await call('query',id,filters,p);
+      if(ticket!==serial)return;
+      lastFilters=filters;page=p;
+      result.replaceChildren(node('h3',{text:'พบ '+format(data.total)+' รายการ'}));
+      if(id==='summary') {
+        const columns=meta.admin?models.totals:models.totals.filter(([,key])=>key!=='open');
+        result.append(table(columns,[...data.rows,data.totals]),node('h3',{style:'margin-top:20px',text:'สรุปแม่บ้านงานขาย'}),
+          table(columns.map(([label,key])=>key==='group'?['สาขา',key]:[label,key]),data.branches));
+      }
+      else {
+        if(id==='failed') result.append(node('p',{class:'small',text:'หนึ่งรายการอาจไม่ผ่านหลายเงื่อนไข'}),node('div',{},Object.entries(data.reasons).map(([reason,count])=>node('span',{class:'metric',text:reason+' '+format(count)}))));
+        const columns=id==='failed'?models.failed:models[filters.mode||'agents'];
+        const canPublish=meta.admin && (columns===models.failed || columns===models.visits);
+        result.append(data.rows.length?table(canPublish?[...columns,['แหล่งข้อมูล','source'],['เผยแพร่ผล','publish']]:columns,data.rows):node('p',{text:'ไม่พบข้อมูลตามตัวกรอง'}));
+        if(data.total>35) {
+          const prev=button('ก่อนหน้า',()=>load(lastFilters,page-1));prev.disabled=page===0;
+          const next=button('ถัดไป',()=>load(lastFilters,page+1));next.disabled=(page+1)*35>=data.total;
+          result.append(node('div',{class:'bar'},prev,node('span',{text:'หน้า '+(page+1)+' / '+Math.ceil(data.total/35)}),next));
+        }
+      }
+      download.disabled=false;status('');
+    } catch(e) {if(ticket===serial)fail(e);}
+  }
+  load(f,0);
+}
+
+function agentFields(form) {
+  const aeNames=[...new Set([...meta.agents.map(a=>a.ae), ...(meta.ae?[meta.ae]:[])])].sort((a,b)=>a.localeCompare(b,'th'));
+  const ae=select('ae',aeNames,'เลือกชื่อ AE');
+  const agent=select('agentId',[],'เลือกตัวแทน');
+  ae.required=true;agent.required=true;
+  ae.addEventListener('change',()=>{
+    const options=meta.agents.filter(a=>a.ae===ae.value)
+      .sort((a,b)=>a.agent.localeCompare(b.agent,'th')).map(a=>[a.id,a.agent+' · '+[a.branch,a.address||([a.lat,a.lng].filter(x=>x!=='').join(', '))].filter(Boolean).join(' · ')]);
+    agent.replaceChildren(...select('agentId',options,'เลือกตัวแทน').children);
+  });
+  form.append(field('ชื่อ AE',ae),field('ตัวแทน / จุดเข้าพบ',agent));
+  return {ae,agent};
+}
+function location() {
+  return new Promise((resolve,reject)=>{
+    if(!navigator.geolocation) {reject(new Error('อุปกรณ์นี้อ่านพิกัดไม่ได้ กรุณาใช้ปุ่มแจ้งปัญหา'));return;}
+    navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lng:p.coords.longitude}),
+      ()=>reject(new Error('อ่านพิกัดไม่ได้ กรุณาตรวจสิทธิ์ตำแหน่งหรือลองแจ้งปัญหา')),
+      {enableHighAccuracy:true,timeout:15000,maximumAge:0});
+  });
+}
+async function action(control,fn) {
+  control.disabled=true;status('กำลังดำเนินการ…');
+  try {await fn();if(notice.textContent==='กำลังดำเนินการ…')status('');}
+  catch(e){fail(e);}
+  finally{control.disabled=false;}
+}
+function drawGuide() {
+  const items=[
+    ['Check-in / Check-out','เลือกชื่อ AE ของคุณ ตัวแทน และจุดที่เข้าพบจริง ก่อนเลือก Channel ถ้าเป็น Online Meeting ให้แนบลิงก์ Teams ของบริษัท ตอนออกให้เลือกรายการเข้าพบเดิม'],
+    ['Memo','จดว่าคุยเรื่องอะไร ได้ข้อสรุปอะไร และจะติดตามอะไรต่อ กรอกได้ตอนเข้า หากยังไม่ได้กรอก ระบบจะขอให้กรอกก่อนบันทึกตอนออก'],
+    ['ค้นหาและแผนที่','เลือกค้นรายชื่อ AE หรือตัวแทน กรองตามฝ่าย ภาค สาขา หรือชื่อ เปิด Google Maps จากรายการตัวแทน และส่งออก Excel ตามตัวกรองได้'],
+    ['สรุปรายเดือน','เลือกเดือนหรือช่วงวันที่เพื่อดูยอดรวมและสรุปแม่บ้านงานขายแยกตามสาขา'],
+    ['รายการไม่ผ่าน','ดูเหตุผลของรายการที่สรุปผลแล้ว เลือกกรองตามเงื่อนไขและส่งออก Excel ได้'],
+    ['ขอแก้ไขหรืออัปเดตข้อมูล','ใช้แจ้งปัญหา Check-in / Check-out ขอเพิ่มตัวแทน แจ้งเปลี่ยน AE หรือขอแก้ไขที่อยู่และพิกัด']
+  ];
+  screen.append(node('h2',{text:'คู่มือการใช้เว็บ'}),...items.map(([title,content])=>node('section',{},node('h3',{text:title}),node('div',{text:content}))));
+}
+function drawRequests() {
+  const panel=node('div');
+  screen.append(node('h2',{text:'ขอแก้ไขหรืออัปเดตข้อมูล'}),node('section',{},node('div',{class:'bar'},
+    button('แจ้งปัญหา Check-in / Check-out',()=>drawRequest(panel,true)),
+    button('ขอเพิ่มตัวแทน / ย้าย AE / แก้พิกัด',()=>drawRequest(panel,false))),panel));
+  drawRequest(panel,false);
+}
+function drawCheck() {
+  screen.append(node('h2',{text:'Check-in / Check-out'}));
+  const ci=node('form',{class:'stack'}),co=node('form',{class:'stack'});
+  const guest=meta.guest;
+  if(guest) ci.append(field('อีเมลผู้ Check-in',node('input',{name:'email',type:'email',required:true,autocomplete:'email',maxlength:254})));
+  const agent=agentFields(ci).agent;
+  const channel=select('channel',meta.channels,'เลือก Channel');channel.required=true;
+  const teams=node('input',{name:'teams',type:'url',placeholder:'https://teams.microsoft.com/…'});
+  const link=field('ลิงก์ Microsoft Teams บริษัท',teams);
+  const toggle=()=>{const on=channel.value==='Online Meeting';link.hidden=!on;teams.disabled=!on;teams.required=on;};
+  channel.addEventListener('change',toggle);toggle();
+  const ciMemo=node('textarea',{name:'memo',maxlength:4000,placeholder:'เรื่องที่คุย / ข้อสรุป / สิ่งที่จะติดตามต่อ'});
+  const ciBtn=node('button',{class:'primary',type:'submit',text:'Check-in'});
+  ci.append(field('Channel',channel),link,field('รายละเอียด (Memo) · กรอกตอนนี้หรือตอน Check-out',ciMemo),node('p',{class:'memo-help',text:'ตัวอย่าง: คุยเรื่องต่ออายุ ได้รายการที่ต้องติดตาม และนัดส่งเอกสารวันศุกร์'}),ciBtn);
+  const newCheckId=()=>guest?'g-'+requestId():requestId();
+  let ciRequest=newCheckId();
+  ci.addEventListener('change',()=>{ciRequest=newCheckId();});
+  ci.addEventListener('submit',event=>{event.preventDefault();action(ciBtn,async()=>{
+    const p=values(ci);
+    const gps=p.channel==='Online Meeting'?{}:await location();
+    const response=await call('checkIn',{...p,...gps,id:ciRequest});
+    if(guest){
+      const next=guestOpen.filter(v=>v.id!==response.id);
+      if(response.visit)next.push(response.visit);
+      saveGuestOpen(next);meta.open=guestOpen;
+    } else meta.open=response.open;
+    drawFreshCheck('บันทึก Check-in แล้ว');
+  });});
+
+  const openVisit=select('id',meta.open.map(v=>[v.id,v.agent+' · '+v.ae+' · '+displayDate(v.ci)]),'เลือกรายการ Check-in');
+  openVisit.required=true;
+  const coMemo=node('textarea',{name:'memo',maxlength:4000,placeholder:'เรื่องที่คุย / ข้อสรุป / สิ่งที่จะติดตามต่อ'});
+  const coMemoField=field('รายละเอียด (Memo) · ต้องกรอกเพื่อ Check-out',coMemo);
+  const coBtn=node('button',{class:'primary',type:'submit',text:'Check-out'});
+  const showMemo=()=>{
+    const selected=meta.open.find(v=>v.id===openVisit.value);
+    coMemoField.hidden=!selected||selected.hasMemo;
+    coMemo.disabled=coMemoField.hidden;coMemo.required=!coMemoField.hidden;
+  };
+  openVisit.addEventListener('change',showMemo);showMemo();
+  if(guest)co.append(node('p',{class:'small',text:'เลือก Check-out จากเบราว์เซอร์ที่ใช้ Check-in'}));
+  co.append(field('รายการที่ยังไม่ Check-out',openVisit),coMemoField,coBtn);
+  co.addEventListener('submit',event=>{event.preventDefault();action(coBtn,async()=>{
+    const response=await call('checkOut',values(co));
+    if(guest){saveGuestOpen(guestOpen.filter(v=>v.id!==response.id));meta.open=guestOpen;}
+    else meta.open=response.open;
+    drawFreshCheck('บันทึก Check-out แล้ว');
+  });});
+  screen.append(node('div',{class:'split'},node('section',{},node('h3',{text:'Check-in'}),ci),node('section',{},node('h3',{text:'Check-out'}),co)));
+  const requestPanel=node('div');
+  if(!guest)screen.append(node('section',{},node('div',{class:'bar'},
+    button('แจ้งปัญหา Check-in / Check-out',()=>drawRequest(requestPanel,true)),
+    button('ขอแก้ไขหรืออัปเดตข้อมูล',()=>open('requests'))),requestPanel));
+  function drawFreshCheck(message) {
+    if(active==='check'){screen.replaceChildren();drawCheck();status(message,'good');}
+  }
+}
+
+function drawRequest(target,problem) {
+  const form=node('form',{class:'stack'});
+  const type=problem?node('input',{name:'type',type:'hidden',value:'แจ้งปัญหา Check-in / Check-out'}):
+    select('type',['เพิ่มตัวแทน','ย้าย AE','อัปเดตที่อยู่ / พิกัด'],'เลือกประเภท');
+  type.required=true;
+  form.append(problem?type:field('ประเภทคำขอ',type));
+  if(problem){const stage=select('stage',['Check-in','Check-out'],'เลือกขั้นตอนที่พบปัญหา');stage.required=true;form.append(field('ขั้นตอน',stage));}
+  const {agent}=agentFields(form);
+  const newAgent=node('input',{name:'agent',maxlength:150});
+  const newField=field('ชื่อตัวแทนใหม่',newAgent);
+  const address=node('input',{name:'address',maxlength:1200});
+  const lat=node('input',{name:'lat',type:'number',step:'any',min:-90,max:90});
+  const lng=node('input',{name:'lng',type:'number',step:'any',min:-180,max:180});
+  const locationFields=node('div',{class:'split'},field('ที่อยู่ใหม่',address),field('ละติจูด',lat),field('ลองจิจูด',lng));
+  const toggle=()=>{
+    const adding=type.value==='เพิ่มตัวแทน', updating=type.value==='อัปเดตที่อยู่ / พิกัด';
+    newField.hidden=!adding;newAgent.disabled=!adding;newAgent.required=adding;
+    agent.disabled=adding;agent.required=!adding;agent.closest('label').hidden=adding;
+    locationFields.hidden=!updating;[address,lat,lng].forEach(el=>el.disabled=!updating);
+  };
+  type.addEventListener('change',toggle);toggle();
+  const detail=node('textarea',{name:'detail',required:true,maxlength:4000,placeholder:problem?'ระบุเหตุผลที่ Check-in หรือ Check-out ไม่ได้':'ระบุรายละเอียดที่ต้องการเปลี่ยน เช่น ที่อยู่ใหม่หรือพิกัด'});
+  const syncDetail=()=>detail.required=type.value!=='อัปเดตที่อยู่ / พิกัด';
+  type.addEventListener('change',syncDetail);syncDetail();
+  const send=node('button',{class:'primary',type:'submit',text:problem?'ส่งแจ้งปัญหา':'ส่งคำขอ'});
+  form.append(newField,locationFields,field(problem?'เหตุผลที่พบปัญหา':'รายละเอียดที่ขอแก้ไข',detail),send);
+  const id=requestId();
+  form.addEventListener('submit',event=>{event.preventDefault();action(send,async()=>{
+    await call('request',{...values(form),id});target.replaceChildren();status('ส่งเข้าคิวรอตรวจแล้ว','good');
+  });});
+  target.replaceChildren(node('h3',{text:problem?'แจ้งปัญหา':'ขออัปเดตข้อมูล'}),form);
+}
+
+function drawReview() {
+  screen.append(node('h2',{text:'รอตรวจ'}));
+  const contents=node('div');
+  const queue=select('queue',meta.queues,'เลือกคิว',meta.queues[0]);
+  async function load() {
+    const ticket=++serial;status('กำลังอ่านคิว…');
+    try {
+      const rows=await call('reviewQueue',queue.value);
+      if(ticket!==serial)return;
+      contents.replaceChildren(rows.length?table(models.review,rows):node('p',{text:'ไม่มีรายการในคิวนี้'}));status('');
+    } catch(e) {if(ticket===serial)fail(e);}
+  }
+  queue.addEventListener('change',()=>{if(queue.value)load();});
+  screen.append(node('section',{},field('คิว',queue)),node('section',{},contents));load();
+}
+start();
+})();
+</script>
+</body>
+</html>
