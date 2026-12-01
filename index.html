@@ -176,12 +176,6 @@ function open(id) {
   if (id==='requests') {drawRequests();return;}
   if (id==='review') {if(meta.admin) drawReview();return;}
   if (id==='summary') {drawMonthly();return;}
-  if (id==='failed' && meta.guest) {
-    screen.append(node('h2',{text:'รายการไม่ผ่าน'}),node('section',{},
-      node('p',{text:'เข้าสู่ระบบด้วยอีเมล AE ที่ลงทะเบียนไว้เพื่อดูรายการของคุณ'}),
-      button('เข้าสู่ระบบ',()=>loginForm('failed'),true)));
-    return;
-  }
   drawQuery();
 }
 function drawQuery() {
@@ -194,7 +188,7 @@ function drawQuery() {
     form.append(field('ค้นหาจาก',mode));
   }
   if(id==='failed'){
-    const ae=meta.admin?monthlyPicker('AE','ae',meta.choices.ae,f.ae):null;
+    const ae=(meta.admin||meta.guest)?monthlyPicker('AE','ae',meta.choices.ae,f.ae):null;
     const client=monthlyPicker('ชื่อตัวแทน','client',[...new Set(meta.agents.map(a=>a.agent).filter(Boolean))],f.client);
     form.append(ae?ae.element:field('AE',node('input',{value:meta.ae||meta.email,readonly:true})));
     for(const [key,title] of [['bod','ฝ่าย'],['region','ภาค'],['branch','สาขา']]){
