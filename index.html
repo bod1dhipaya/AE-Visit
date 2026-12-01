@@ -12,6 +12,17 @@ form,.controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12
 .bar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:12px}.bar .push{margin-left:auto}.small{font-size:.88rem;color:#465c72}.status{min-height:25px;margin:8px 0}.bad{color:#942323}.good{color:#165f47}
 .scroll{overflow:auto;border-radius:7px}table{border-collapse:collapse;width:100%;font-size:.94rem}th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:9px 10px}th{background:#eaf2f9;white-space:nowrap}td{min-width:105px}td a{color:#155c87}.metric{display:inline-block;background:#ecf4fa;border-radius:7px;padding:5px 10px;margin:3px 5px 3px 0}details{margin-top:10px}summary{cursor:pointer;font-weight:600}.split{display:grid;grid-template-columns:1fr 1fr;gap:12px}.stack{grid-template-columns:1fr}[hidden]{display:none!important}
 @media(max-width:800px){form,.controls{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}main{padding-top:13px}}@media(max-width:390px){form,.controls{grid-template-columns:1fr}}
+
+.monthly-controls .monthly-field{display:flex;flex-direction:column;gap:4px;min-width:0;font-weight:600}
+.monthly-picker{position:relative;margin:0;min-width:0}
+.monthly-picker summary{border:1px solid var(--line);border-radius:8px;background:white;padding:8px;min-height:40px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.monthly-picker summary:focus-visible{outline:3px solid #7cc4ea;outline-offset:2px}
+.monthly-popover{position:absolute;z-index:5;inset-inline:0;top:calc(100% + 4px);border:1px solid var(--line);border-radius:8px;padding:8px;background:white;box-shadow:0 8px 20px #15355222}
+.monthly-options{display:grid;max-height:240px;overflow:auto;margin-top:4px}
+.monthly-options button{text-align:left;border:0;padding:7px;min-height:32px;white-space:normal}
+.monthly-options button:hover{background:#eaf2f9}
+.monthly-reset{align-self:end;min-height:40px}
+.monthly-preview-title{margin-top:20px}
 </style>
 <title>AE Visit</title>
 </head>
@@ -164,6 +175,7 @@ function open(id) {
   if (id==='guide') {drawGuide();return;}
   if (id==='requests') {drawRequests();return;}
   if (id==='review') {if(meta.admin) drawReview();return;}
+  if (id==='summary') {drawMonthly();return;}
   drawQuery();
 }
 function drawQuery() {
@@ -214,26 +226,233 @@ function drawQuery() {
       if(ticket!==serial)return;
       lastFilters=filters;page=p;
       result.replaceChildren(node('h3',{text:'พบ '+format(data.total)+' รายการ'}));
-      if(id==='summary') {
-        const columns=meta.admin?models.totals:models.totals.filter(([,key])=>key!=='open');
-        result.append(table(columns,[...data.rows,data.totals]),node('h3',{style:'margin-top:20px',text:'สรุปแม่บ้านงานขาย'}),
-          table(columns.map(([label,key])=>key==='group'?['สาขา',key]:[label,key]),data.branches));
-      }
-      else {
-        if(id==='failed') result.append(node('p',{class:'small',text:'หนึ่งรายการอาจไม่ผ่านหลายเงื่อนไข'}),node('div',{},Object.entries(data.reasons).map(([reason,count])=>node('span',{class:'metric',text:reason+' '+format(count)}))));
-        const columns=id==='failed'?models.failed:models[filters.mode||'agents'];
-        const canPublish=meta.admin && (columns===models.failed || columns===models.visits);
-        result.append(data.rows.length?table(canPublish?[...columns,['แหล่งข้อมูล','source'],['เผยแพร่ผล','publish']]:columns,data.rows):node('p',{text:'ไม่พบข้อมูลตามตัวกรอง'}));
-        if(data.total>35) {
-          const prev=button('ก่อนหน้า',()=>load(lastFilters,page-1));prev.disabled=page===0;
-          const next=button('ถัดไป',()=>load(lastFilters,page+1));next.disabled=(page+1)*35>=data.total;
-          result.append(node('div',{class:'bar'},prev,node('span',{text:'หน้า '+(page+1)+' / '+Math.ceil(data.total/35)}),next));
-        }
+      if(id==='failed') result.append(node('p',{class:'small',text:'หนึ่งรายการอาจไม่ผ่านหลายเงื่อนไข'}),node('div',{},Object.entries(data.reasons).map(([reason,count])=>node('span',{class:'metric',text:reason+' '+format(count)}))));
+      const columns=id==='failed'?models.failed:models[filters.mode||'agents'];
+      const canPublish=meta.admin && (columns===models.failed || columns===models.visits);
+      result.append(data.rows.length?table(canPublish?[...columns,['แหล่งข้อมูล','source'],['เผยแพร่ผล','publish']]:columns,data.rows):node('p',{text:'ไม่พบข้อมูลตามตัวกรอง'}));
+      if(data.total>35) {
+        const prev=button('ก่อนหน้า',()=>load(lastFilters,page-1));prev.disabled=page===0;
+        const next=button('ถัดไป',()=>load(lastFilters,page+1));next.disabled=(page+1)*35>=data.total;
+        result.append(node('div',{class:'bar'},prev,node('span',{text:'หน้า '+(page+1)+' / '+Math.ceil(data.total/35)}),next));
       }
       download.disabled=false;status('');
     } catch(e) {if(ticket===serial)fail(e);}
   }
   load(f,0);
+}
+
+const monthlyStart = '2026-10-01';
+const monthlyEnd = '2027-12-31';
+const monthlyDate = new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Bangkok'});
+const monthlyLabel = new Intl.DateTimeFormat('en-US',{month:'long',year:'numeric',timeZone:'UTC'});
+
+function monthlyPicker(title,name,items,current) {
+  const control=node('details',{class:'monthly-picker'},node('summary',{text:current||'ทั้งหมด'}));
+  const summary=control.firstElementChild;
+  const selected=node('input',{type:'hidden',name,value:current||''});
+  const search=node('input',{type:'search','aria-label':'ค้นหา '+title,placeholder:'พิมพ์เพื่อค้นหา',autocomplete:'off'});
+  const list=node('div',{class:'monthly-options'});
+  const choose=value=>{
+    selected.value=value;
+    summary.textContent=value||'ทั้งหมด';
+    control.open=false;
+    summary.focus();
+  };
+  const draw=()=>{
+    const term=search.value.trim().normalize('NFKC').toLowerCase();
+    const matches=items.filter(value=>value.normalize('NFKC').toLowerCase().includes(term));
+    list.replaceChildren(button('ทั้งหมด',()=>choose('')),
+      ...matches.map(value=>button(value,()=>choose(value))));
+    if(!matches.length) list.append(node('p',{class:'small',text:'ไม่พบชื่อ'}));
+  };
+  const refresh=names=>{
+    items=[...new Set(names.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'th'));
+    if(selected.value&&!items.includes(selected.value)) items.unshift(selected.value);
+    if(control.open) draw();
+  };
+  control.addEventListener('toggle',()=>{if(control.open){search.value='';draw();search.focus();}});
+  control.addEventListener('keydown',event=>{
+    if(event.key==='Escape'){event.preventDefault();control.open=false;summary.focus();}
+    if(event.key==='Enter'&&event.target===search){
+      event.preventDefault();
+      const options=list.querySelectorAll('button');
+      if(options.length===2) options[1].click();
+    }
+  });
+  control.addEventListener('focusout',event=>{if(event.relatedTarget&&!control.contains(event.relatedTarget))control.open=false;});
+  search.addEventListener('input',draw);
+  control.append(node('div',{class:'monthly-popover'},search,list));
+  return {element:node('div',{class:'monthly-field'},node('span',{text:title}),control,selected),
+    refresh,reset:()=>{selected.value='';summary.textContent='ทั้งหมด';control.open=false;}};
+}
+
+function monthlyDay(row) {
+  const date=new Date(row.ci||row.co||'');
+  if(!Number.isFinite(date.getTime())) return '';
+  const parts=Object.fromEntries(monthlyDate.formatToParts(date).map(({type,value})=>[type,value]));
+  return parts.year+'-'+parts.month+'-'+parts.day;
+}
+
+function monthlyGrid(rows) {
+  const columns=[...models.visits.slice(0,6),['รหัส AE','aeCode'],...models.visits.slice(6),['แหล่งข้อมูล','source']];
+  return [columns.map(([title])=>title),...rows.map(row=>columns.map(([,key])=>{
+    if(key==='ci'||key==='co') return row[key]?displayDate(row[key]):'';
+    return Array.isArray(row[key])?row[key].join(' / '):row[key]??'';
+  }))];
+}
+
+function drawMonthly() {
+  const f=state.summary;
+  const agents=meta.agents||[];
+  const ae=monthlyPicker('AE','ae',[...new Set(meta.choices.ae)],f.ae);
+  const clientNames=new Set(agents.map(a=>a.agent).filter(Boolean));
+  const client=monthlyPicker('ชื่อตัวแทน','client',[...clientNames],f.client);
+  const form=node('form',{class:'monthly-controls'});
+  form.append(ae.element);
+  for(const [key,title] of [['bod','ฝ่าย'],['region','ภาค'],['branch','สาขา']]){
+    form.append(field(title,select(key,meta.choices[key],'ทั้งหมด',f[key])));
+  }
+  form.append(client.element);
+  for(const [key,title] of [['from','วันที่เริ่ม'],['to','วันที่สิ้นสุด']]){
+    form.append(field(title,node('input',{name:key,type:'date',min:monthlyStart,max:monthlyEnd,value:f[key]||''})));
+  }
+
+  const result=node('div');
+  let records=null;
+  const download=button('Export Excel',()=>action(download,async()=>{
+    if(!records||!records.length) return;
+    const blob=monthlyXlsx(monthlyGrid(records));
+    const url=URL.createObjectURL(blob);
+    const link=node('a',{href:url,download:'AE_Visit_summary.xlsx'});
+    document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),2000);
+  }));
+  const reset=button('ล้างตัวกรองทั้งหมด',()=>{
+    ae.reset();client.reset();
+    for(const key of ['bod','region','branch','from','to']) form.elements.namedItem(key).value='';
+    state.summary={};
+    load({});
+  });
+  reset.classList.add('monthly-reset');
+  form.append(reset,node('div',{class:'bar'},node('button',{type:'submit',class:'primary',text:'กรองข้อมูล'}),download));
+  screen.append(node('h2',{text:'สรุปรายเดือน'}),node('section',{},form),node('section',{},result));
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    const next=values(form);
+    if((next.from||monthlyStart)>(next.to||monthlyEnd)){status('ช่วงวันที่ไม่ถูกต้อง','bad');return;}
+    state.summary=next;
+    load(next);
+  });
+
+  async function load(filters){
+    const ticket=++serial;
+    records=null;
+    download.disabled=true;
+    result.replaceChildren();
+    status('กำลังอ่านข้อมูล…');
+    try{
+      const {client:clientName, ...query}=filters;
+      // The visit API and Excel detail use the same access checks as the other report views.
+      const from=filters.from||monthlyStart,to=filters.to||monthlyEnd;
+      const previousDay=new Date(Date.parse(from+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+      const params={...query,mode:'visits',from:previousDay,to};
+      const first=await call('query','search',params,0);
+      if(ticket!==serial) return;
+      const detail=[...first.rows];
+      const pages=Math.ceil(first.total/35);
+      for(let offset=1;offset<pages;offset+=4){
+        const batch=await Promise.all(Array.from({length:Math.min(4,pages-offset)},(_,i)=>
+          call('query','search',params,offset+i)));
+        if(ticket!==serial) return;
+        for(const part of batch) detail.push(...part.rows);
+      }
+      const inRange=detail.map(row=>({row,day:monthlyDay(row)})).filter(({day})=>day&&day>=from&&day<=to);
+      for(const {row} of inRange) if(row.agent) clientNames.add(row.agent);
+      client.refresh([...clientNames]);
+      const dates=new Map();
+      const totals={group:'รวม',total:0,pass:0,failed:0};
+      records=[];
+      for(const {row,day} of inRange){
+        if(clientName&&row.agent!==clientName) continue;
+        records.push(row);
+        const month=day.slice(0,7);
+        if(!dates.has(month)) dates.set(month,{group:monthlyLabel.format(new Date(month+'-01T00:00:00Z')),total:0,pass:0,failed:0});
+        for(const count of [dates.get(month),totals]){
+          count.total++;
+          if(row.status==='ผ่าน') count.pass++;
+          if(row.status==='ไม่ผ่าน') count.failed++;
+        }
+      }
+      const preview=monthlyGrid(records.slice(0,5));
+      const columns=models.totals.filter(([,key])=>key!=='open');
+      result.append(node('h3',{text:'พบ '+format(records.length)+' รายการ'}));
+      if(records.length){
+        result.append(table(columns,[...Array.from(dates.keys()).sort().map(month=>dates.get(month)),totals]));
+      }else{
+        result.append(node('p',{text:'ไม่พบข้อมูลตามตัวกรอง'}));
+      }
+      result.append(node('h3',{class:'monthly-preview-title',text:'ตัวอย่างข้อมูลส่งออก 5 แถวแรก'}));
+      if(records.length) result.append(table(preview[0].map((title,i)=>[title,i]),preview.slice(1)));
+      download.disabled=!records.length;
+      status('');
+    }catch(error){if(ticket===serial)fail(error);}
+  }
+  load(f);
+}
+
+function monthlyXlsx(grid) {
+  const main='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const office='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const relationships='http://schemas.openxmlformats.org/package/2006/relationships';
+  const type='application/vnd.openxmlformats-officedocument.spreadsheetml.';
+  const xml=value=>String(value).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]);
+  const rows=grid.map(row=>'<row>'+row.map(value=>typeof value==='number'&&Number.isFinite(value)?
+    '<c><v>'+value+'</v></c>':'<c t="inlineStr"><is><t xml:space="preserve">'+xml(value)+'</t></is></c>').join('')+'</row>').join('');
+  return monthlyZip({
+    '[Content_Types].xml':'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="'+type+'sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="'+type+'worksheet+xml"/></Types>',
+    '_rels/.rels':'<Relationships xmlns="'+relationships+'"><Relationship Id="rId1" Type="'+office+'/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    'xl/workbook.xml':'<workbook xmlns="'+main+'" xmlns:r="'+office+'"><sheets><sheet name="AE Visit" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels':'<Relationships xmlns="'+relationships+'"><Relationship Id="rId1" Type="'+office+'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+    'xl/worksheets/sheet1.xml':'<worksheet xmlns="'+main+'"><sheetData>'+rows+'</sheetData></worksheet>'
+  });
+}
+
+function monthlyZip(files) {
+  const encoder=new TextEncoder();
+  const parts=[],directory=[];
+  let offset=0,directorySize=0;
+  for(const [path,contents] of Object.entries(files)){
+    const name=encoder.encode(path),data=encoder.encode('<?xml version="1.0" encoding="UTF-8"?>'+contents);
+    let crc=-1;
+    for(const byte of data){
+      crc^=byte;
+      for(let bit=0;bit<8;bit++) crc=(crc>>>1)^(-(crc&1)&0xedb88320);
+    }
+    const header=new DataView(new ArrayBuffer(30));
+    header.setUint32(0,0x04034b50,true);
+    header.setUint16(4,20,true);
+    header.setUint16(12,33,true);
+    header.setUint32(14,~crc,true);
+    header.setUint32(18,data.length,true);
+    header.setUint32(22,data.length,true);
+    header.setUint16(26,name.length,true);
+    const entry=new DataView(new ArrayBuffer(46));
+    entry.setUint32(0,0x02014b50,true);
+    entry.setUint16(4,20,true);
+    new Uint8Array(entry.buffer,6,26).set(new Uint8Array(header.buffer,4,26));
+    entry.setUint32(42,offset,true);
+    parts.push(header.buffer,name,data);
+    directory.push(entry.buffer,name);
+    offset+=header.byteLength+name.length+data.length;
+    directorySize+=entry.byteLength+name.length;
+  }
+  const end=new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true);
+  end.setUint16(8,directory.length/2,true);
+  end.setUint16(10,directory.length/2,true);
+  end.setUint32(12,directorySize,true);
+  end.setUint32(16,offset,true);
+  return new Blob([...parts,...directory,end.buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
 
 function agentFields(form) {
