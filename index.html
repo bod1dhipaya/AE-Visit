@@ -23,6 +23,10 @@ form,.controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12
 .monthly-options button:hover{background:#eaf2f9}
 .monthly-reset{align-self:end;min-height:40px}
 .monthly-preview-title{margin-top:20px}
+.table-pager{align-items:center;flex-wrap:wrap}
+.table-pager button{color:var(--ink);background:white;border-color:var(--line)}
+.table-pager button:disabled{cursor:default}
+.table-pager select{width:auto}
 </style>
 <title>AE Visit</title>
 </head>
@@ -39,14 +43,14 @@ const tabs = [['check','Check-in / Check-out'],['guide','คู่มือก�
 const models = {
   ae:[['ฝ่าย','bod'],['ภาค','region'],['สาขา','branch'],['ชื่อ AE','ae'],['จำนวนรายการตัวแทนตามทะเบียน AE','agentCount']],
   agents:[['ฝ่าย','bod'],['ภาค','region'],['สาขา','branch'],['ตัวแทน','agent'],['AE ผู้ดูแล','ae'],['รหัส AE','aeCode'],['ที่อยู่','address'],['แผนที่','map']],
-  visits:[['ฝ่าย','bod'],['ภาค','region'],['สาขา','branch'],['ตัวแทน','agent'],['ผู้เช็กอิน','ae'],['AE ผู้ดูแล ต.ค.','currentAE'],['Check-in','ci'],['Check-out','co'],['Channel','channel'],['นาที','minutes'],['กม.','km'],['ผลตรวจ','status'],['เหตุผล','issues']],
-  failed:[['ฝ่าย','bod'],['ภาค','region'],['สาขา','branch'],['ตัวแทน','agent'],['ผู้เช็กอิน','ae'],['AE ผู้ดูแล ต.ค.','currentAE'],['Check-in','ci'],['เหตุผลที่ไม่ผ่าน','issues']],
+  visits:[['ฝ่าย','bod'],['ภาค','region'],['สาขา','branch'],['ตัวแทน','agent'],['AE','reportAE'],['Check-in','ci'],['Check-out','co'],['Channel','channel'],['นาที','minutes'],['กม.','km'],['ผลตรวจ','status'],['เหตุผล','issues']],
+  failed:[['ฝ่าย','bod'],['ภาค','region'],['สาขา','branch'],['ตัวแทน','agent'],['AE','reportAE'],['Check-in','ci'],['เหตุผลที่ไม่ผ่าน','issues']],
   totals:[['เดือน','group'],['ทั้งหมด','total'],['ผ่าน','pass'],['ไม่ผ่าน','failed'],['กำลังเข้าพบ','open']],
   review:[['วันเวลา','created'],['ประเภท','type'],['ขั้นตอน','stage'],['ตัวแทน','agent'],['AE','ae'],['รายละเอียด','detail'],['สถานะ','status']]
 };
 const screen=document.getElementById('screen');
 const notice=document.getElementById('notice');
-let meta=null, active='check', lastFilters={}, page=0, serial=0, session='';
+let meta=null, active='check', lastFilters={}, serial=0, session='';
 try {session=sessionStorage.getItem('aeVisitSession')||'';} catch (_) {}
 const state={search:{mode:'agents'},summary:{},failed:{}};
 let guestOpen=[];
@@ -145,10 +149,43 @@ function map(a) {
   if (!a.address && !coords) return '—';
   return node('a',{href:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(target),target:'_blank',rel:'noopener noreferrer',text:'เปิด Google Maps'});
 }
+const rowsPerPage=10;
+const reportBatchSize=35;
+
+function recordValue(row,key) {
+  if(key!=='reportAE') return row[key];
+  const updated=String(row.currentAE||'').trim();
+  return updated && updated!=='รอยืนยัน' && updated!=='—' ? updated : row.ae;
+}
+
+function pager(current,total,onPage) {
+  const pages=Math.ceil(total/rowsPerPage);
+  const previous=button('ก่อนหน้า',()=>onPage(current-1));
+  const next=button('ถัดไป',()=>onPage(current+1));
+  previous.disabled=current===0;
+  next.disabled=current+1>=pages;
+  const options=Array.from({length:pages},(_,i)=>node('option',{value:i,text:'หน้า '+(i+1)+' / '+pages}));
+  const picker=node('select',{'aria-label':'เลือกหน้าตาราง'},options);
+  picker.value=String(current);
+  picker.addEventListener('change',()=>onPage(Number(picker.value)));
+  return node('nav',{class:'table-pager','aria-label':'เปลี่ยนหน้าตาราง'},previous,picker,next);
+}
+
 function table(columns,rows) {
+  if(rows.length<=rowsPerPage) return tableRows(columns,rows);
+  const display=node('div');
+  function show(current) {
+    const start=current*rowsPerPage;
+    display.replaceChildren(tableRows(columns,rows.slice(start,start+rowsPerPage)),pager(current,rows.length,show));
+  }
+  show(0);
+  return display;
+}
+
+function tableRows(columns,rows) {
   const head=node('tr',{},columns.map(([title])=>node('th',{scope:'col',text:title})));
   const body=rows.map(row=>node('tr',{},columns.map(([,key])=>{
-    let value=row[key];
+    let value=recordValue(row,key);
     if (['ci','co','created'].includes(key)) value=displayDate(value);
     else if (Array.isArray(value)) value=value.join(' · ');
     return node('td',{},key==='map'?map(row):key==='publish'?publishButton(row):key==='memoReview'?row.memoReview||'—':format(value));
@@ -221,10 +258,16 @@ function drawQuery() {
   syncMode();
   const result=node('div');
   const download=button('Export Excel',async()=>{await action(download,async()=>{
-    const encoded=await call('exportExcel',id,lastFilters);
-    const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
-    const link=node('a',{href:URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),download:'AE_Visit_'+id+'.xlsx'});
-    document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),2000);
+    let file;
+    if(id==='failed'||lastFilters.mode==='visits'){
+      const rows=await fetchReportRows(id,lastFilters);
+      file=monthlyXlsx(reportGrid(id==='failed'?models.failed:models.visits,rows));
+    }else{
+      const encoded=await call('exportExcel',id,lastFilters);
+      const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+      file=new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    }
+    saveWorkbook(file,id);
   });});
   form.append(node('div',{class:'bar'},node('button',{type:'submit',class:'primary',text:'กรองข้อมูล'}),download));
   if(id==='search') screen.append(node('p',{class:'small',text:'* ที่อยู่และหมุดบน Google Maps อาจคลาดเคลื่อน โปรดเช็กอินจากจุดที่เข้าพบจริง หากข้อมูลไม่ตรง ส่งคำขออัปเดตพิกัดได้ในหน้า Check-in / Check-out'}));
@@ -237,22 +280,38 @@ function drawQuery() {
     if(next.from&&next.to&&next.from>next.to){status('ช่วงวันที่ไม่ถูกต้อง','bad');return;}
     state[id]=next; load(next,0);
   });
+  let storedFilters;
+  let reportPages;
   async function load(filters,p) {
     const ticket=++serial; download.disabled=true; status('กำลังอ่านข้อมูล…');
+    if(storedFilters!==filters){
+      storedFilters=filters;
+      reportPages=new Map();
+    }
+    const cache=reportPages;
+    const getBatch=async index=>{
+      if(!cache.has(index)) cache.set(index,await call('query',id,filters,index));
+      return cache.get(index);
+    };
     try {
-      const data=await call('query',id,filters,p);
+      const offset=p*rowsPerPage;
+      const batch=Math.floor(offset/reportBatchSize);
+      const start=offset%reportBatchSize;
+      const data=await getBatch(batch);
       if(ticket!==serial)return;
-      lastFilters=filters;page=p;
+      const rows=data.rows.slice(start,start+rowsPerPage);
+      if(rows.length<rowsPerPage && offset+rows.length<data.total){
+        const following=await getBatch(batch+1);
+        if(ticket!==serial)return;
+        rows.push(...following.rows.slice(0,rowsPerPage-rows.length));
+      }
+      lastFilters=filters;
       result.replaceChildren(node('h3',{text:'พบ '+format(data.total)+' รายการ'}));
       if(id==='failed') result.append(node('p',{class:'small',text:'หนึ่งรายการอาจไม่ผ่านหลายเงื่อนไข'}),node('div',{},Object.entries(data.reasons).map(([reason,count])=>node('span',{class:'metric',text:reason+' '+format(count)}))));
       const columns=id==='failed'?models.failed:models[filters.mode||'agents'];
       const canPublish=meta.admin && columns===models.visits;
-      result.append(data.rows.length?table(canPublish?[...columns,['แหล่งข้อมูล','source'],['เผยแพร่ผล','publish']]:columns,data.rows):node('p',{text:'ไม่พบข้อมูลตามตัวกรอง'}));
-      if(data.total>35) {
-        const prev=button('ก่อนหน้า',()=>load(lastFilters,page-1));prev.disabled=page===0;
-        const next=button('ถัดไป',()=>load(lastFilters,page+1));next.disabled=(page+1)*35>=data.total;
-        result.append(node('div',{class:'bar'},prev,node('span',{text:'หน้า '+(page+1)+' / '+Math.ceil(data.total/35)}),next));
-      }
+      result.append(rows.length?table(canPublish?[...columns,['เผยแพร่ผล','publish']]:columns,rows):node('p',{text:'ไม่พบข้อมูลตามตัวกรอง'}));
+      if(data.total>rowsPerPage) result.append(pager(p,data.total,next=>load(filters,next)));
       download.disabled=false;status('');
     } catch(e) {if(ticket===serial)fail(e);}
   }
@@ -311,12 +370,33 @@ function monthlyDay(row) {
   return parts.year+'-'+parts.month+'-'+parts.day;
 }
 
-function monthlyGrid(rows) {
-  const columns=[...models.visits.slice(0,6),['รหัส AE','aeCode'],...models.visits.slice(6),['แหล่งข้อมูล','source']];
+function reportGrid(columns,rows) {
   return [columns.map(([title])=>title),...rows.map(row=>columns.map(([,key])=>{
-    if(key==='ci'||key==='co') return row[key]?displayDate(row[key]):'';
-    return Array.isArray(row[key])?row[key].join(' / '):row[key]??'';
+    const value=recordValue(row,key);
+    if(key==='ci'||key==='co') return value?displayDate(value):'';
+    return Array.isArray(value)?value.join(' / '):value??'';
   }))];
+}
+
+async function fetchReportRows(view,filters,isCurrent=()=>true) {
+  const first=await call('query',view,filters,0);
+  if(!isCurrent())return [];
+  const rows=[...first.rows];
+  const pages=Math.ceil(first.total/reportBatchSize);
+  for(let offset=1;offset<pages;offset+=4){
+    const batch=await Promise.all(Array.from({length:Math.min(4,pages-offset)},(_,i)=>
+      call('query',view,filters,offset+i)));
+    if(!isCurrent())return [];
+    for(const part of batch) rows.push(...part.rows);
+  }
+  return rows;
+}
+
+function saveWorkbook(file,name) {
+  const url=URL.createObjectURL(file);
+  const link=node('a',{href:url,download:'AE_Visit_'+name+'.xlsx'});
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
 
 function drawMonthly() {
@@ -339,11 +419,7 @@ function drawMonthly() {
   let records=null;
   const download=button('Export Excel',()=>action(download,async()=>{
     if(!records||!records.length) return;
-    const blob=monthlyXlsx(monthlyGrid(records));
-    const url=URL.createObjectURL(blob);
-    const link=node('a',{href:url,download:'AE_Visit_summary.xlsx'});
-    document.body.append(link);link.click();link.remove();
-    setTimeout(()=>URL.revokeObjectURL(url),2000);
+    saveWorkbook(monthlyXlsx(reportGrid(models.visits,records)),'summary');
   }));
   const reset=button('ล้างตัวกรองทั้งหมด',()=>{
     ae.reset();client.reset();
@@ -374,16 +450,8 @@ function drawMonthly() {
       const from=filters.from||monthlyStart,to=filters.to||monthlyEnd;
       const previousDay=new Date(Date.parse(from+'T00:00:00Z')-86400000).toISOString().slice(0,10);
       const params={...query,mode:'visits',from:previousDay,to};
-      const first=await call('query','search',params,0);
+      const detail=await fetchReportRows('search',params,()=>ticket===serial);
       if(ticket!==serial) return;
-      const detail=[...first.rows];
-      const pages=Math.ceil(first.total/35);
-      for(let offset=1;offset<pages;offset+=4){
-        const batch=await Promise.all(Array.from({length:Math.min(4,pages-offset)},(_,i)=>
-          call('query','search',params,offset+i)));
-        if(ticket!==serial) return;
-        for(const part of batch) detail.push(...part.rows);
-      }
       const inRange=detail.map(row=>({row,day:monthlyDay(row)})).filter(({day})=>day&&day>=from&&day<=to);
       for(const {row} of inRange) if(row.agent) clientNames.add(row.agent);
       client.refresh([...clientNames]);
@@ -401,7 +469,7 @@ function drawMonthly() {
           if(row.status==='ไม่ผ่าน') count.failed++;
         }
       }
-      const preview=monthlyGrid(records.slice(0,5));
+      const preview=reportGrid(models.visits,records.slice(0,5));
       const columns=models.totals.filter(([,key])=>key!=='open');
       result.append(node('h3',{text:'พบ '+format(records.length)+' รายการ'}));
       if(records.length){
