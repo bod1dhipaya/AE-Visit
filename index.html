@@ -29,6 +29,9 @@ form,.controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12
 .table-scroll th{position:sticky;top:0;z-index:1}
 .table-scroll:focus-visible{outline:3px solid #7cc4ea;outline-offset:2px}
 .table-progress{margin:6px 0 0}
+.failure-summary td{min-width:68px}
+.failure-summary td:last-child{min-width:200px}
+.failure-summary h3{margin-bottom:6px}
 </style>
 <title>AE Visit</title>
 </head>
@@ -257,7 +260,9 @@ function drawQuery() {
   form.append(node('div',{class:'bar'},node('button',{type:'submit',class:'primary',text:'กรองข้อมูล'}),download));
   if(id==='search') screen.append(node('p',{class:'small',text:'* ที่อยู่และหมุดบน Google Maps อาจคลาดเคลื่อน โปรดเช็กอินจากจุดที่เข้าพบจริง หากข้อมูลไม่ตรง ส่งคำขออัปเดตพิกัดได้ในหน้า Check-in / Check-out'}));
   screen.prepend(node('h2',{text:tabs.find(t=>t[0]===id)[1]}));
+  const summaryPanel=node('section',{class:'failure-summary',hidden:true});
   screen.append(node('section',{},form),node('section',{},result));
+  if(id==='failed') screen.append(summaryPanel);
   form.addEventListener('submit',event=>{
     event.preventDefault();
     const next=filterValues(form);
@@ -269,6 +274,7 @@ function drawQuery() {
     const ticket=++serial;
     download.disabled=true;
     result.replaceChildren();
+    summaryPanel.hidden=true;
     status('กำลังอ่านข้อมูล…');
     try {
       const data=await call('query',id,filters,0,reportBatchSize);
@@ -284,6 +290,10 @@ function drawQuery() {
         if(data.rows.length<data.total) continueTable(scroll,columns,filters,data.total,ticket);
       } else {
         result.append(node('p',{text:'ไม่พบข้อมูลตามตัวกรอง'}));
+      }
+      if(id==='failed'&&data.failureSummary) {
+        drawFailureSummary(summaryPanel,data.failureSummary,data.total);
+        summaryPanel.hidden=false;
       }
       download.disabled=false;
       status('');
@@ -317,6 +327,26 @@ function drawQuery() {
     },{passive:true});
   }
   load(id==='failed'?{...f,from:f.from||monthlyStart,to:f.to||monthlyEnd}:f);
+}
+
+function drawFailureSummary(panel,summary,total) {
+  const rules=['เช็กอินและเช็กเอาต์วันเดียวกัน','ระยะเวลาอย่างน้อย 15 นาที',
+    'ช่องทางเข้าพบ','ระยะทางและพิกัด','Memo'];
+  const columns=[['ขอบเขต','name'],['รายการไม่ผ่าน','visits'],
+    ...rules.map((_,index)=>['Rule '+(index+1),'rule'+index]),['Fail Condition','conditions']];
+  const display=({name,visits,rules:counts})=>({
+    name,visits,
+    ...Object.fromEntries(counts.map((count,index)=>['rule'+index,count||'—'])),
+    conditions:counts.flatMap((count,index)=>count?['Rule '+(index+1)+' ('+format(count)+')']:[]).join(', ')
+  });
+  const rows=[display({name:'รวมตามตัวกรอง',visits:total,rules:summary.rules})];
+  rows.push(...summary.byAE.map(display));
+  const grid=table(columns,rows);
+  grid.setAttribute('aria-label','สรุปเงื่อนไขที่ไม่ผ่าน');
+  panel.replaceChildren(node('h3',{text:'สรุปเงื่อนไขที่ไม่ผ่าน'}),
+    node('p',{class:'small',text:'นับจากทุกรายการตามตัวกรอง ขีด (—) หมายถึงไม่มีรายการที่บันทึกว่าไม่ผ่าน Rule นั้น'}),
+    grid,
+    node('p',{class:'small',text:rules.map((label,index)=>'Rule '+(index+1)+' '+label).join(' · ')}));
 }
 
 const monthlyStart = '2026-10-01';
