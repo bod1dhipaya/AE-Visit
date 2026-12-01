@@ -82,7 +82,7 @@ function saveSession(value) {
   session=value;
   try {if(value) sessionStorage.setItem('aeVisitSession',value);else sessionStorage.removeItem('aeVisitSession');} catch (_) {}
 }
-function loginForm() {
+function loginForm(destination='check') {
   document.getElementById('tabs').replaceChildren();screen.replaceChildren();meta=null;
   const email=node('input',{name:'email',type:'email',required:true,autocomplete:'email'});
   const code=node('input',{name:'code',type:'text',required:true,inputmode:'numeric',autocomplete:'one-time-code',pattern:'[0-9]{6}',maxlength:6});
@@ -96,20 +96,20 @@ function loginForm() {
     status('หากอีเมลได้รับสิทธิ์ คุณจะได้รับรหัสเข้าใช้ทางอีเมล','good');
   });});
   second.addEventListener('submit',e=>{e.preventDefault();action(verify,async()=>{
-    saveSession(await call('verifyLogin',nonce,code.value));await start();
+    saveSession(await call('verifyLogin',nonce,code.value));await start(destination);
   });});
-  screen.append(node('section',{},node('h2',{text:'เข้าสู่ระบบสำหรับเจ้าหน้าที่'}),first,second,button('กลับไปหน้า Check-in',start)));
+  screen.append(node('section',{},node('h2',{text:'เข้าสู่ระบบสำหรับเจ้าหน้าที่'}),first,second,button('กลับไปหน้า Check-in',()=>start())));
 }
-async function start() {
+async function start(destination='check') {
   try {
     status('กำลังโหลด AE Visit…');
     meta=await call('options');
     if(meta.guest)meta.open=guestOpen;
-    open('check');
+    open(destination);
   } catch(e) {
     if(session){saveSession('');await start();return;}
     fail(e);
-    screen.replaceChildren(button('ลองใหม่',start));
+    screen.replaceChildren(button('ลองใหม่',()=>start()));
   }
 }
 function status(text,tone='') {notice.className='status '+tone;notice.textContent=text;}
@@ -151,7 +151,7 @@ function table(columns,rows) {
     let value=row[key];
     if (['ci','co','created'].includes(key)) value=displayDate(value);
     else if (Array.isArray(value)) value=value.join(' · ');
-    return node('td',{},key==='map'?map(row):key==='publish'?publishButton(row):format(value));
+    return node('td',{},key==='map'?map(row):key==='publish'?publishButton(row):key==='memoReview'?row.memoReview||'—':format(value));
   })));
   return node('div',{class:'scroll'},node('table',{},node('thead',{},head),node('tbody',{},body)));
 }
@@ -176,6 +176,12 @@ function open(id) {
   if (id==='requests') {drawRequests();return;}
   if (id==='review') {if(meta.admin) drawReview();return;}
   if (id==='summary') {drawMonthly();return;}
+  if (id==='failed' && meta.guest) {
+    screen.append(node('h2',{text:'รายการไม่ผ่าน'}),node('section',{},
+      node('p',{text:'เข้าสู่ระบบด้วยอีเมล AE ที่ลงทะเบียนไว้เพื่อดูรายการของคุณ'}),
+      button('เข้าสู่ระบบ',()=>loginForm('failed'),true)));
+    return;
+  }
   drawQuery();
 }
 function drawQuery() {
@@ -187,16 +193,33 @@ function drawQuery() {
     mode.addEventListener('change',()=>syncMode());
     form.append(field('ค้นหาจาก',mode));
   }
-  form.append(field('คำค้น',node('input',{name:'q',type:'search',placeholder:'ชื่อ รหัส AE สาขา หรือที่อยู่',value:f.q||''})));
-  const filters=[['bod','ฝ่าย'],['region','ภาค'],['branch','สาขา'],['ae','AE'],['channel','Channel']];
-  filters.forEach(([key,title])=>form.append(field(title,select(key,meta.choices[key], 'ทั้งหมด',f[key]))));
-  for (const [key,title] of [['from','วันที่เริ่ม'],['to','วันที่สิ้นสุด']]) {
-    form.append(field(title,node('input',{name:key,type:'date',value:f[key]||''})));
+  if(id==='failed'){
+    const ae=meta.admin?monthlyPicker('AE','ae',meta.choices.ae,f.ae):null;
+    const client=monthlyPicker('ชื่อตัวแทน','client',[...new Set(meta.agents.map(a=>a.agent).filter(Boolean))],f.client);
+    form.append(ae?ae.element:field('AE',node('input',{value:meta.ae||meta.email,readonly:true})));
+    for(const [key,title] of [['bod','ฝ่าย'],['region','ภาค'],['branch','สาขา']]){
+      form.append(field(title,select(key,meta.choices[key],'ทั้งหมด',f[key])));
+    }
+    form.append(client.element);
+    for(const [key,title] of [['from','วันที่เริ่ม'],['to','วันที่สิ้นสุด']]){
+      form.append(field(title,node('input',{name:key,type:'date',min:monthlyStart,max:monthlyEnd,value:f[key]||''})));
+    }
+    const reset=button('ล้างตัวกรองทั้งหมด',()=>{state.failed={};open('failed');});
+    reset.classList.add('monthly-reset');
+    form.append(reset,field('เงื่อนไขที่ไม่ผ่าน',select('reason',[
+      ...meta.reasons,'Memo รายละเอียดไม่เพียงพอ'],'ทุกเงื่อนไข',f.reason)));
+  }else{
+    form.append(field('คำค้น',node('input',{name:'q',type:'search',placeholder:'ชื่อ รหัส AE สาขา หรือที่อยู่',value:f.q||''})));
+    const filters=[['bod','ฝ่าย'],['region','ภาค'],['branch','สาขา'],['ae','AE'],['channel','Channel']];
+    filters.forEach(([key,title])=>form.append(field(title,select(key,meta.choices[key], 'ทั้งหมด',f[key]))));
+    for (const [key,title] of [['from','วันที่เริ่ม'],['to','วันที่สิ้นสุด']]) {
+      form.append(field(title,node('input',{name:key,type:'date',value:f[key]||''})));
+    }
   }
-  if(id==='failed') form.append(field('เงื่อนไขที่ไม่ผ่าน',select('reason',meta.reasons,'ทุกเงื่อนไข',f.reason)));
   function syncMode() {
     for(const key of ['channel','from','to']) {
       const el=form.elements.namedItem(key);
+      if(!el) continue;
       el.disabled=!!mode && mode.value!=='visits';
       el.closest('label').hidden=el.disabled;
     }
@@ -216,6 +239,7 @@ function drawQuery() {
   form.addEventListener('submit',event=>{
     event.preventDefault();
     const next=values(form);
+    if(id==='failed'){next.from=next.from||monthlyStart;next.to=next.to||monthlyEnd;}
     if(next.from&&next.to&&next.from>next.to){status('ช่วงวันที่ไม่ถูกต้อง','bad');return;}
     state[id]=next; load(next,0);
   });
@@ -228,7 +252,7 @@ function drawQuery() {
       result.replaceChildren(node('h3',{text:'พบ '+format(data.total)+' รายการ'}));
       if(id==='failed') result.append(node('p',{class:'small',text:'หนึ่งรายการอาจไม่ผ่านหลายเงื่อนไข'}),node('div',{},Object.entries(data.reasons).map(([reason,count])=>node('span',{class:'metric',text:reason+' '+format(count)}))));
       const columns=id==='failed'?models.failed:models[filters.mode||'agents'];
-      const canPublish=meta.admin && (columns===models.failed || columns===models.visits);
+      const canPublish=meta.admin && columns===models.visits;
       result.append(data.rows.length?table(canPublish?[...columns,['แหล่งข้อมูล','source'],['เผยแพร่ผล','publish']]:columns,data.rows):node('p',{text:'ไม่พบข้อมูลตามตัวกรอง'}));
       if(data.total>35) {
         const prev=button('ก่อนหน้า',()=>load(lastFilters,page-1));prev.disabled=page===0;
@@ -238,7 +262,7 @@ function drawQuery() {
       download.disabled=false;status('');
     } catch(e) {if(ticket===serial)fail(e);}
   }
-  load(f,0);
+  load(id==='failed'?{...f,from:f.from||monthlyStart,to:f.to||monthlyEnd}:f,0);
 }
 
 const monthlyStart = '2026-10-01';
@@ -591,16 +615,34 @@ function drawRequest(target,problem) {
   target.replaceChildren(node('h3',{text:problem?'แจ้งปัญหา':'ขออัปเดตข้อมูล'}),form);
 }
 
+function memoDecision(row,reload) {
+  const reason=node('input',{type:'text',maxlength:1000,placeholder:'เหตุผลกรณีไม่ผ่าน (ถ้ามี)','aria-label':'เหตุผลกรณีไม่ผ่าน'});
+  const pass=button('ผ่าน',()=>save('Yes'));
+  const fail=button('ไม่ผ่าน',()=>save('No'));
+  async function save(verdict){
+    if(!window.confirm('บันทึกผลตรวจ Memo ของรายการนี้ว่า '+(verdict==='Yes'?'ผ่าน':'ไม่ผ่าน')+'?')) return;
+    pass.disabled=fail.disabled=true;
+    try{
+      await call('saveMemoReview',row.id,verdict,reason.value);
+      await reload();
+    }catch(error){console.error(error);status(error.message,'bad');pass.disabled=fail.disabled=false;}
+  }
+  return node('div',{style:'min-width:205px'},reason,node('div',{class:'bar'},pass,fail));
+}
+
 function drawReview() {
   screen.append(node('h2',{text:'รอตรวจ'}));
   const contents=node('div');
-  const queue=select('queue',meta.queues,'เลือกคิว',meta.queues[0]);
+  const queue=select('queue',meta.queues,'เลือกคิว',meta.queues.includes('ตรวจ Memo')?'ตรวจ Memo':meta.queues[0]);
   async function load() {
     const ticket=++serial;status('กำลังอ่านคิว…');
     try {
       const rows=await call('reviewQueue',queue.value);
       if(ticket!==serial)return;
-      contents.replaceChildren(rows.length?table(models.review,rows):node('p',{text:'ไม่มีรายการในคิวนี้'}));status('');
+      const memoQueue=queue.value==='ตรวจ Memo';
+      const entries=memoQueue?rows.map(row=>({...row,memoReview:row.id?memoDecision(row,load):null})):rows;
+      const columns=memoQueue?[...models.review,['ตรวจ Memo','memoReview']]:models.review;
+      contents.replaceChildren(rows.length?table(columns,entries):node('p',{text:'ไม่มีรายการในคิวนี้'}));status('');
     } catch(e) {if(ticket===serial)fail(e);}
   }
   queue.addEventListener('change',()=>{if(queue.value)load();});
