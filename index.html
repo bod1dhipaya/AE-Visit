@@ -32,6 +32,7 @@ form,.controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12
 .failure-summary td{min-width:68px}
 .failure-summary td:last-child{min-width:200px}
 .failure-summary h3{margin-bottom:6px}
+.failure-summary .total-row td{background:#e0edf6;color:var(--ink);font-weight:700}
 </style>
 <title>AE Visit</title>
 </head>
@@ -49,15 +50,32 @@ const models = {
   ae:[['ฝ่าย','bod'],['ภาค','region'],['สาขา','branch'],['ชื่อ AE','ae'],['จำนวนรายการตัวแทนตามทะเบียน AE','agentCount']],
   agents:[['ฝ่าย','bod'],['ภาค','region'],['สาขา','branch'],['ตัวแทน','agent'],['AE ผู้ดูแล','ae'],['รหัส AE','aeCode'],['ที่อยู่','address'],['แผนที่','map']],
   visits:[['ฝ่าย','bod'],['ภาค','region'],['สาขา','branch'],['ตัวแทน','agent'],['AE','reportAE'],['Check-in','ci'],['Check-out','co'],['Channel','channel'],['นาที','minutes'],['กม.','km'],['ผลตรวจ','status'],['เหตุผล','issues']],
-  failed:[['ฝ่าย','bod'],['ภาค','region'],['สาขา','branch'],['ตัวแทน','agent'],['AE','reportAE'],['Check-in','ci'],['เหตุผลที่ไม่ผ่าน','issues']],
+  failed:[['ฝ่าย','bod'],['AE','reportAE'],['ภาค','region'],['สาขา','branch'],['ตัวแทน','agent'],['Check-in','ci'],['เหตุผลที่ไม่ผ่าน','issues']],
   totals:[['เดือน','group'],['ทั้งหมด','total'],['ผ่าน','pass'],['ไม่ผ่าน','failed'],['กำลังเข้าพบ','open']],
   review:[['วันเวลา','created'],['ประเภท','type'],['ขั้นตอน','stage'],['ตัวแทน','agent'],['AE','ae'],['รายละเอียด','detail'],['สถานะ','status']]
 };
+const failedExportColumns=[
+  ['ฝ่าย','bod'],['AE','reportAE'],['ภาค','region'],['สาขา','branch'],['ตัวแทน','agent'],
+  ['Check-in','ci'],['Check-out','co'],['ช่องทางเข้าพบ','channel'],['ระยะห่างวัน','dayInterval'],
+  ['ระยะเวลา (นาที)','minutes'],['ระยะทาง (กม.)','km'],['ผลตรวจ Memo','memoCheck'],
+  ...Array.from({length:5},(_,index)=>['Rule '+(index+1),'rule'+(index+1)]),
+  ['Fail Condition','failCondition'],['ผลตรวจ','status'],['เหตุผลที่ไม่ผ่าน','issues'],
+  ['รหัสรายการ','id']
+];
+const adminFailureColumns=[
+  ['Memo','memo'],['เหตุผลที่ Memo ไม่ผ่าน','memoFailReason'],['พิกัด AE','aeCoordinates'],
+  ['พิกัดตัวแทนจาก TIP MEA','originalClientCoordinates'],['พิกัดตัวแทนที่ใช้','clientCoordinates']
+];
 const screen=document.getElementById('screen');
 const notice=document.getElementById('notice');
 let meta=null, active='check', serial=0, session='';
 try {session=sessionStorage.getItem('aeVisitSession')||'';} catch (_) {}
 const state={search:{mode:'agents'},summary:{},failed:{}};
+document.addEventListener('click',event=>{
+  for(const picker of screen.querySelectorAll('.monthly-picker[open]')) {
+    if(!picker.contains(event.target)) picker.open=false;
+  }
+},true);
 let guestOpen=[];
 try {const saved=JSON.parse(localStorage.getItem('aeVisitGuestOpen')||'[]');if(Array.isArray(saved))guestOpen=saved;} catch (_) {}
 
@@ -247,9 +265,13 @@ function drawQuery() {
   let appliedFilters;
   const download=button('Export Excel',async()=>{await action(download,async()=>{
     let file;
-    if(id==='failed'||appliedFilters.mode==='visits'){
+    if(id==='failed'){
+      const rows=await fetchReportRows(id,appliedFilters,()=>true,true);
+      const columns=meta.admin?[...failedExportColumns,...adminFailureColumns]:failedExportColumns;
+      file=monthlyXlsx(reportGrid(columns,rows,true));
+    }else if(appliedFilters.mode==='visits'){
       const rows=await fetchReportRows(id,appliedFilters);
-      file=monthlyXlsx(reportGrid(id==='failed'?models.failed:models.visits,rows));
+      file=monthlyXlsx(reportGrid(models.visits,rows));
     }else{
       const encoded=await call('exportExcel',id,appliedFilters);
       const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
@@ -331,17 +353,18 @@ function drawQuery() {
 
 function drawFailureSummary(panel,summary,total) {
   const rules=['เช็กอินและเช็กเอาต์วันเดียวกัน','ระยะเวลาอย่างน้อย 15 นาที',
-    'ช่องทางเข้าพบ','ระยะทางและพิกัด','Memo'];
+    'ช่องทางเข้าพบ=การทำงาน','ระยะทางไม่เกิน 15 กม.','Memo ครบถ้วน ชัดเจน'];
   const columns=[['ขอบเขต','name'],['รายการไม่ผ่าน','visits'],
     ...rules.map((_,index)=>['Rule '+(index+1),'rule'+index]),['Fail Condition','conditions']];
   const display=({name,visits,rules:counts})=>({
     name,visits,
     ...Object.fromEntries(counts.map((count,index)=>['rule'+index,count||'—'])),
-    conditions:counts.flatMap((count,index)=>count?['Rule '+(index+1)+' ('+format(count)+')']:[]).join(', ')
+    conditions:counts.flatMap((count,index)=>count?['Rule '+(index+1)]:[]).join(', ')
   });
-  const rows=[display({name:'รวมตามตัวกรอง',visits:total,rules:summary.rules})];
+  const rows=[display({name:'Total',visits:total,rules:summary.rules})];
   rows.push(...summary.byAE.map(display));
   const grid=table(columns,rows);
+  grid.querySelector('tbody tr').classList.add('total-row');
   grid.setAttribute('aria-label','สรุปเงื่อนไขที่ไม่ผ่าน');
   panel.replaceChildren(node('h3',{text:'สรุปเงื่อนไขที่ไม่ผ่าน'}),
     node('p',{class:'small',text:'นับจากทุกรายการตามตัวกรอง ขีด (—) หมายถึงไม่มีรายการที่บันทึกว่าไม่ผ่าน Rule นั้น'}),
@@ -413,22 +436,29 @@ function monthlyDay(row) {
   return parts.year+'-'+parts.month+'-'+parts.day;
 }
 
-function reportGrid(columns,rows) {
+const fullReportDate=new Intl.DateTimeFormat('en-GB',{dateStyle:'short',timeStyle:'medium',timeZone:'Asia/Bangkok'});
+
+function reportGrid(columns,rows,detailed=false) {
   return [columns.map(([title])=>title),...rows.map(row=>columns.map(([,key])=>{
     const value=recordValue(row,key);
-    if(key==='ci'||key==='co') return value?displayDate(value):'';
+    if(key==='ci'||key==='co') {
+      if(!value) return '';
+      const timestamp=new Date(value);
+      if(!Number.isFinite(timestamp.getTime())) return value;
+      return detailed?fullReportDate.format(timestamp):displayDate(value);
+    }
     return Array.isArray(value)?value.join(' / '):value??'';
   }))];
 }
 
-async function fetchReportRows(view,filters,isCurrent=()=>true) {
-  const first=await call('query',view,filters,0,reportBatchSize);
+async function fetchReportRows(view,filters,isCurrent=()=>true,includeFailureDetails=false) {
+  const first=await call('query',view,filters,0,reportBatchSize,includeFailureDetails);
   if(!isCurrent())return [];
   const rows=[...first.rows];
   const pages=Math.ceil(first.total/reportBatchSize);
   for(let offset=1;offset<pages;offset+=4){
     const batch=await Promise.all(Array.from({length:Math.min(4,pages-offset)},(_,i)=>
-      call('query',view,filters,offset+i,reportBatchSize)));
+      call('query',view,filters,offset+i,reportBatchSize,includeFailureDetails)));
     if(!isCurrent())return [];
     for(const part of batch) rows.push(...part.rows);
   }
