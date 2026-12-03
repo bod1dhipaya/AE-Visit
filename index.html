@@ -241,8 +241,7 @@ function drawQuery() {
     }
     const reset=button('ล้างตัวกรองทั้งหมด',()=>{state.failed={};open('failed');});
     reset.classList.add('monthly-reset');
-    form.append(reset,filterPicker('เงื่อนไขที่ไม่ผ่าน','reason',[
-      ...meta.reasons,'Memo รายละเอียดไม่เพียงพอ'],f.reason,'ทุกเงื่อนไข'));
+    form.append(reset,filterPicker('เงื่อนไขที่ไม่ผ่าน','reason',meta.reasons,f.reason,'ทุกเงื่อนไข'));
   }else{
     form.append(field('คำค้น',node('input',{name:'q',type:'search',placeholder:'ชื่อ รหัส AE สาขา หรือที่อยู่',value:f.q||''})));
     const filters=[['bod','ฝ่าย'],['region','ภาค'],['branch','สาขา'],['ae','AE'],['channel','Channel']];
@@ -353,7 +352,7 @@ function drawQuery() {
 
 function drawFailureSummary(panel,summary,total) {
   const rules=['เช็กอินและเช็กเอาต์วันเดียวกัน','ระยะเวลาอย่างน้อย 15 นาที',
-    'ช่องทางเข้าพบ=การทำงาน','ระยะทางไม่เกิน 15 กม.','Memo ครบถ้วน ชัดเจน'];
+    'ช่องทางเข้าพบ=การทำงาน','ระยะทางไม่เกิน 5 กม.','Memo ครบถ้วน ชัดเจน'];
   const columns=[['ขอบเขต','name'],['รายการไม่ผ่าน','visits'],
     ...rules.map((_,index)=>['Rule '+(index+1),'rule'+index]),['Fail Condition','conditions']];
   const display=({name,visits,rules:counts})=>({
