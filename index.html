@@ -394,7 +394,8 @@ function filterPicker(title,name,items,current,placeholder='ทั้งหม�
   const search=node('input',{type:'search','aria-label':'ค้นหา '+title,placeholder:'พิมพ์เพื่อค้นหา',autocomplete:'off',hidden:!searchable});
   const list=node('div',{class:'monthly-options'});
   const stored=node('div',{hidden:true});
-  const options=[...new Set([...items,...selected].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'th'));
+  const options=[...new Set([...items,...selected].filter(Boolean))];
+  if(name!=='reason') options.sort((a,b)=>a.localeCompare(b,'th'));
   const update=()=>{
     const names=[...selected];
     summary.textContent=names.length===0?placeholder:names.length===1?names[0]:'เลือก '+names.length+' รายการ';
